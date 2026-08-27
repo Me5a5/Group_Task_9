@@ -1,6 +1,9 @@
 #improting neccessary packages
+import time
+
 import cv2 
 import numpy as np
+import random
 
 Width = 640
 Height = 480
@@ -117,16 +120,126 @@ def update(img, X, n_lanes, lane):
 
 #----------------------------------
 
+
+
+
+
 n_lane = int(input(f"Enter the lane number: "))
 draw_track(img, n_lane) 
 index = int(get_lane(200, n_lane))
 X = int(get_center(index, n_lane))
-p1 = (X-int((SIZE/2)),int(Y)) #bottom left
-p2 = (X+int((SIZE/2)),int(Y)) #bottom right
-p3 = (X, int(Y+SIZE)) #Top
-triangle(img,p1, p2, p3)
+
+def spawn_item(items, n_lanes):    
+    lane = random.randint(0, n_lanes - 1)
+    kind = random.choices(["obstacle", "nitro"], weights=[70, 30])[0]
+    items.append({"lane": lane, "kind": kind, "y": 0.0, "active": True})
+
+
+def update_items(items, scroll_speed, dt):
+    for item in items:
+        item["y"] += scroll_speed * dt
+    # drop items once they've scrolled off the bottom or been resolved
+    items[:] = [i for i in items if i["y"] < Height + 50 and i["active"]]
+
+
+def draw_items(img, items, n_lanes):
+    for item in items:
+        x = int(get_center(item["lane"], n_lanes))
+        y = int(item["y"])
+        if item["kind"] == "obstacle":
+            cv2.circle(img, (x, y), 20, (80, 60, 40), -1)         # tire debris
+        else:
+            cv2.circle(img, (x, y), 18, (0, 215, 255), -1)        # nitro
+            cv2.putText(img, "N", (x - 8, y + 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2)
+
+HIT_RADIUS = 40
+
+
+def draw_Status(img, state):
+    cv2.putText(img, f"Lives: {state['lives']}", (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    cv2.putText(img, f"Nitro: {state['nitro']}", (10, 60),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 215, 255), 2)
+    
+
+def resolve_collisions(items, car_lane, state):
+    for item in items:
+        if not item["active"]:
+            continue
+        if item["lane"] == car_lane and abs(item["y"] - Y) < HIT_RADIUS:
+            if item["kind"] == "obstacle":
+                state["lives"] -= 1
+            else:
+                state["nitro"] += 1
+            item["active"] = False   # consumed either way
+
+
+
+
+
+cap = cv2.VideoCapture(0)
+lane = 0
+items = []
+state = {"lives": 3, "nitro": 0}
+
+scroll_speed = 150.0     # px/sec — raise this to make the game harder
+spawn_interval = 1.2     # seconds between spawns
+spawn_timer = 0.0
+
+prev_time = time.time()
+
+while True:
+        ret, frame = cap.read()
+        if not ret:
+            break
+        frame = cv2.flip(frame, 1) # flipping horizontally for mirror effect
+        
+        now = time.time()
+        dt = now - prev_time
+        prev_time = now
+
+        # reset the canvas and redraw the track every frame
+        img = np.zeros((Height, Width, 3), np.uint8)
+        draw_track(img, n_lane)
+
+        X = get_center(lane, n_lane)
+ 
+        lane, car_x = update(img, X, n_lane, lane)
+ 
+
+        spawn_timer += dt
+        if spawn_timer >= spawn_interval:
+            spawn_timer = 0.0
+            spawn_item(items, n_lane)
+
+        update_items(items, dt, scroll_speed)
+        resolve_collisions(items, lane, state)
+        draw_items(img, items, n_lane)
+        draw_Status(img, state)
+
+
+        if state["lives"] == 0:
+            cv2.putText(img, "GAME OVER", (340, 320), cv2.FONT_HERSHEY_SIMPLEX,1.2, (255, 255, 255), 3)
+
+            cv2.imshow("window", img)
+            cv2.waitKey(0)
+            break
+
+
+
+        cv2.imshow("window", img)
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord('q'):
+            break
+        elif key == ord('a'):
+            lane = max(0, lane - 1)          # move one lane left, clamped
+        elif key == ord('d'):
+            lane = min(n_lane - 1, lane + 1)  # move one lane right, clamped
+
+
+
+
 
 #----------------------------------------------
-cv2.imshow("window", img)
-cv2.waitKey(0)
+cap.release()
 cv2.destroyAllWindows()
