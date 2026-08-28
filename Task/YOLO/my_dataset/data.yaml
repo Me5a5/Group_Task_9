@@ -1,0 +1,7 @@
+path: C:/Users/A2Z/Desktop/task_9/Task/YOLO/my_dataset
+train: train/images
+val: val/images
+test: test/images
+
+nc: 2
+names: ['open_palm', 'peace_sign']
